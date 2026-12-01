@@ -179,7 +179,7 @@ async function decryptState(pw, cipherStr){
 }
 
 const GH_OWNER = "jjam133", GH_REPO = "kakao-inweon-dashboard", GH_BRANCH = "main";
-function ghToken(){ try{ return sessionStorage.getItem("gh_pat") || ""; }catch(e){ return ""; } }
+function ghToken(){ try{ return localStorage.getItem("gh_pat") || sessionStorage.getItem("gh_pat") || ""; }catch(e){ return ""; } }
 // state.json on Pages: {"rev":N,"cipher":"<envelope JSON string>"}
 async function apiGet(){
   const r = await fetch("state.json?t=" + Date.now(), {cache:"no-store"});
@@ -567,8 +567,8 @@ $("#ghBtn").addEventListener("click", ()=>{
   <label>GitHub PAT (fine-grained, contents:write, 이 저장소만)</label><input id="ghPat" type="password" placeholder="ghp_... (입력하지 않으면 공유 코드 방식)">
   <div class="btns"><button class="btn ghost" id="ghClear">지우기</button><button class="btn ghost" id="ghCancel">취소</button><button class="btn" id="ghSave">저장</button></div>`);
   document.getElementById("ghCancel").onclick = closeModal;
-  document.getElementById("ghClear").onclick = ()=>{ try{ sessionStorage.removeItem("gh_pat"); }catch(e){} closeModal(); toast("GitHub 토큰을 지웠어요"); };
-  document.getElementById("ghSave").onclick = ()=>{ const v = document.getElementById("ghPat").value.trim(); if(!v){ toast("토큰을 입력해주세요."); return; } try{ sessionStorage.setItem("gh_pat", v); }catch(e){} closeModal(); toast("GitHub 동기화를 켰어요. 다음 저장부터 state.json에 올라갑니다."); };
+  document.getElementById("ghClear").onclick = ()=>{ try{ localStorage.removeItem("gh_pat"); sessionStorage.removeItem("gh_pat"); }catch(e){} closeModal(); toast("GitHub 토큰을 지웠어요"); };
+  document.getElementById("ghSave").onclick = ()=>{ const v = document.getElementById("ghPat").value.trim(); if(!v){ toast("토큰을 입력해주세요."); return; } try{ localStorage.setItem("gh_pat", v); }catch(e){} closeModal(); toast("GitHub 동기화를 켰어요. 다음 저장부터 state.json에 올라갑니다."); };
 });
 setInterval(()=>{ if(state) poll(); }, 10000);
 setInterval(()=>{ if(state) midnightCheck(); }, 30000);
