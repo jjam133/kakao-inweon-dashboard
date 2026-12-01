@@ -1,7 +1,7 @@
 # 실시간 인원파악 대시보드 — GitHub Pages용 (카톡 공유)
 
 ## 초기 비밀번호 (그대로 전달할 것)
-**QPEn6MjMmrdQ** (12자, 영문+숫자) — 바꾸지 않음.
+(비밀번호는 사용자가 정한 값 사용)
 
 ## 목표 URL (저장소가 만들어진 뒤)
 - Pages: https://jjam133.github.io/kakao-inweon-dashboard/
@@ -50,7 +50,7 @@ GitHub Pages는 정적 호스팅이라 서버가 없음. 브라우저에서 GitH
    아래 '막힌 부분' 참조.)
 2. 이 폴더의 4개 파일을 저장소에 올린 뒤, Settings → Pages → Build and
    deployment → Branch `main`, 폴더 `/ (root)`로 켬. 몇 분 뒤 위 Pages URL로 열림.
-3. 열어서 비밀번호 `QPEn6MjMmrdQ` 입력 → 대시보드 표시 확인 → 한 명을 휴가로
+3. 열어서 비밀번호 입력 → 대시보드 표시 확인 → 한 명을 휴가로
    바꿔 현원 56/열외 1 확인 → 공유 코드 복사 → 다른 기기에서 붙여넣기 확인.
 
 ## 막힌 부분 (솔직한 보고)
