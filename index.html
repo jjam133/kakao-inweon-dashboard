@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>실시간 인원파악 대시보드 (공유용)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#f2f4f7;--card:#fff;--ink:#1a1d21;--muted:#6b7280;--line:#e5e7eb;--green:#16a34a;--green-bg:#dcfce7;--red:#dc2626;--blue:#2563eb}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+.wrap{max-width:960px;margin:0 auto;padding:16px 12px 80px}
+h1{font-size:20px}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+/* lock */
+.lock{max-width:420px;margin:12vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px 22px;text-align:center}
+.lock h1{font-size:22px}
+.lock p{color:var(--muted);font-size:14px;margin:10px 0 18px}
+.lock input{width:100%;padding:12px 14px;font-size:17px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:10px}
+.lock .err{color:var(--red);font-size:13px;min-height:18px;margin-bottom:6px}
+.btn{display:inline-block;border:0;border-radius:10px;padding:11px 18px;font-size:15px;font-weight:700;cursor:pointer;background:var(--blue);color:#fff}
+.btn.ghost{background:#eef2f7;color:var(--ink)}
+.btn.small{padding:7px 12px;font-size:13px}
+.btn.danger{background:#fee2e2;color:#991b1b}
+.lock .note{font-size:12px;color:var(--muted);margin-top:16px;line-height:1.7}
+.lock .resetlink{margin-top:10px;background:none;border:0;color:#9ca3af;font-size:12px;text-decoration:underline;cursor:pointer}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 10px;text-align:center}
+.stat .n{font-size:30px;font-weight:800;line-height:1.1}
+.stat .l{font-size:13px;color:var(--muted);margin-top:4px}
+.stat.exc .n{color:var(--red)}
+.stat.pre .n{color:var(--green)}
+.catgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px}
+.cat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:13px;text-align:center}
+.cat b{font-size:17px}
+.reasonbar{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px}
+.reasonbar .row{display:flex;align-items:center;gap:8px;font-size:13px;margin:5px 0}
+.reasonbar .rl{width:74px;flex:none}
+.reasonbar .track{flex:1;height:10px;background:#eef2f7;border-radius:6px;overflow:hidden}
+.reasonbar .fill{height:100%;border-radius:6px}
+.reasonbar .rc{width:34px;text-align:right;flex:none;font-weight:700}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.toolbar input[type=search]{flex:1;min-width:140px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px}
+.chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:7px 13px;font-size:13px;cursor:pointer}
+.chip.on{background:#111827;color:#fff;border-color:#111827}
+.secttl{font-size:17px;font-weight:800;margin:20px 0 8px}
+.secttl span{color:var(--muted);font-size:13px;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px;cursor:pointer;text-align:left;width:100%;font-family:inherit}
+.card.excused{border-color:#fca5a5;background:#fff7f7}
+.card .nm{font-size:16px;font-weight:700}
+.card .rk{font-size:12px;color:var(--muted);margin-top:1px}
+.card .pill{display:inline-block;margin-top:7px;font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px}
+.pill.present{background:var(--green-bg);color:#166534}
+.pill.excused{background:#fee2e2;color:#991b1b}
+.card .dt{font-size:12px;color:var(--muted);margin-top:5px}
+.rolebadge{display:inline-block;font-size:11px;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 6px;margin-left:5px;font-weight:700}
+.excboard{background:#fff7f7;border:1px solid #fecaca;border-radius:12px;padding:12px;margin-bottom:6px}
+.excboard .erow{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;margin:4px 0}
+.excboard .etag{font-weight:700}
+.hist{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px}
+.hist div{padding:4px 0;border-bottom:1px dashed #eee}
+.hist div:last-child{border-bottom:0}
+.hist .t{color:var(--muted);font-size:12px}
+.meta{font-size:12px;color:var(--muted);margin-top:14px;text-align:center;line-height:1.8}
+.topbar{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.topbar .acts{display:flex;gap:6px;flex:none}
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.overlay.open{display:flex}
+.modal{background:#fff;border-radius:18px 18px 0 0;width:100%;max-width:520px;max-height:88vh;overflow:auto;padding:20px 18px 28px}
+.modal h2{font-size:18px;margin-bottom:12px}
+.modal label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+.modal input,.modal select,.modal textarea{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px;font-family:inherit}
+.modal .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.modal .btns{display:flex;gap:8px;margin-top:18px}
+.modal .btns .btn{flex:1}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;padding:11px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:15px;font-weight:700;cursor:pointer}
+.seg button.on{background:#111827;color:#fff;border-color:#111827}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:11px 18px;border-radius:999px;font-size:14px;z-index:99;display:none;max-width:92vw;text-align:center}
+@media(min-width:640px){.overlay{align-items:center}.modal{border-radius:18px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- 잠금 화면 -->
+  <div id="lock" class="lock">
+    <h1>🔒 인원파악 대시보드</h1>
+    <p>공유 대시보드입니다.<br>비밀번호를 입력해야 열립니다.</p>
+    <input id="pw" type="password" placeholder="비밀번호 입력" autocomplete="current-password">
+    <div class="err" id="pwErr"></div>
+    <button class="btn" id="unlockBtn" style="width:100%">열기</button>
+    <p class="note">비밀번호는 이 페이지에만 저장되지 않습니다.<br>새로고침하면 다시 입력해야 합니다.<br>비밀번호를 잊으면 복구가 안 됩니다.<br>초기 57명 명단으로 초기화만 가능합니다.</p>
+    <button class="resetlink" id="resetBtn">비밀번호를 잊었어요 (초기화)</button>
+  </div>
+
+  <!-- 대시보드 -->
+  <div id="app" style="display:none">
+    <div class="topbar">
+      <div><h1>실시간 인원파악</h1><div class="sub">GitHub Pages 공개 링크 · 비밀번호로 암호화 · 공유 코드로 전달 (자동 동기화 아님)</div></div>
+      <div class="acts">
+        <button class="btn ghost small" id="addBtn">+ 인원 추가</button>
+        <button class="btn ghost small" id="chgPwBtn">비밀번호 변경</button>
+        <button class="btn ghost small" id="lockBtn">잠금</button>
+        <button class="btn ghost small" id="shareBtn">공유 코드 복사</button>
+        <button class="btn ghost small" id="importBtn">코드 붙여넣기</button>
+        <button class="btn ghost small" id="ghBtn">GitHub 동기화</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n" id="stTotal">57</div><div class="l">총원</div></div>
+      <div class="stat pre"><div class="n" id="stPresent">57</div><div class="l">현원</div></div>
+      <div class="stat exc"><div class="n" id="stExcused">0</div><div class="l">열외</div></div>
+    </div>
+    <div class="catgrid" id="catGrid"></div>
+    <div class="reasonbar" id="reasonBar"></div>
+
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="이름 검색">
+      <button class="chip on" data-f="all">전체</button>
+      <button class="chip" data-f="present">현원만</button>
+      <button class="chip" data-f="excused">열외만</button>
+    </div>
+    <div class="toolbar" id="unitChips" style="margin-top:-4px"></div>
+
+    <div id="excBoard"></div>
+    <div id="units"></div>
+
+    <div class="secttl">최근 변경 내역</div>
+    <div class="hist" id="hist"></div>
+    <div class="meta" id="meta"></div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const SEED_CIPHER = "{\"v\":1,\"salt\":\"9/HAqs76S6m2RpPPt/xX+g==\",\"iv\":\"3OIR0elh1aeT2esP\",\"ct\":\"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\"}";
+const REASONS = ["휴가","외출","외박","교육","병원","파견·지원","당직·근무","기타"];
+const REASON_COLORS = {"휴가":"#2563eb","외출":"#0891b2","외박":"#7c3aed","교육":"#059669","병원":"#dc2626","파견·지원":"#ea580c","당직·근무":"#4d7c0f","기타":"#6b7280"};
+const UNITS = ["중대본부","저격반","포반","1소대","2소대","3소대","4소대","5소대","6소대"];
+const CATS = ["장교","부사관","병"];
+const $ = s => document.querySelector(s);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const ub64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let PW = null, state = null, serverRev = 0, filterStatus = "all", filterUnit = "전체", query = "";
+let syncing = false, lastSyncText = "-";
+
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="block"; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",2600); }
+function kstDate(d=new Date()){ return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).format(d); }
+function kstNow(){ return new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date()); }
+
+async function deriveKey(pw, saltB64){
+  const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt:ub64(saltB64), iterations:100000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+}
+async function encryptState(pw, obj){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pw, b64(salt));
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, enc.encode(JSON.stringify(obj)));
+  return JSON.stringify({v:1, salt:b64(salt), iv:b64(iv), ct:b64(ct)});
+}
+async function decryptState(pw, cipherStr){
+  const env = JSON.parse(cipherStr);
+  const key = await deriveKey(pw, env.salt);
+  const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:ub64(env.iv)}, key, ub64(env.ct));
+  return JSON.parse(dec.decode(pt));
+}
+
+const GH_OWNER = "jjam133", GH_REPO = "kakao-inweon-dashboard", GH_BRANCH = "main";
+function ghToken(){ try{ return sessionStorage.getItem("gh_pat") || ""; }catch(e){ return ""; } }
+// state.json on Pages: {"rev":N,"cipher":"<envelope JSON string>"}
+async function apiGet(){
+  const r = await fetch("state.json?t=" + Date.now(), {cache:"no-store"});
+  if(!r.ok) throw new Error("state.json을 불러올 수 없어요 " + r.status);
+  const j = await r.json();
+  return {cipher: j.cipher || null, rev: j.rev || 0, sha: j._sha || null};
+}
+async function ghGetSha(){
+  const t = ghToken(); if(!t) return null;
+  const r = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/state.json?ref=${GH_BRANCH}`, {headers:{Authorization:"Bearer "+t, Accept:"application/vnd.github+json"}});
+  if(!r.ok) return null;
+  const j = await r.json(); return j.sha || null;
+}
+async function apiPost(cipher, baseRev, force){
+  // GitHub Contents API write ONLY when the owner pasted a PAT in-page (session only).
+  // No token is embedded in this file. Without a token, throw so save() falls back to local + share-code.
+  const t = ghToken();
+  if(!t) throw new Error("NO_GH_TOKEN");
+  const sha = await ghGetSha();
+  const body = {message: force ? "reset state to seed" : "update dashboard state rev " + (baseRev+1), content: btoa(unescape(encodeURIComponent(JSON.stringify({rev: baseRev+1, cipher})))) , branch: GH_BRANCH};
+  if(sha) body.sha = sha;
+  const r = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/state.json`, {method:"PUT", headers:{Authorization:"Bearer "+t, Accept:"application/vnd.github+json", "Content-Type":"application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(()=>({}));
+  if(r.status === 409) return {conflict:true, ...j};
+  if(!r.ok) throw new Error((j && j.message) || ("GitHub 저장 실패 " + r.status));
+  return {rev: baseRev+1};
+}
+function saveLocal(cipher, rev){
+  try{ localStorage.setItem("inweon_cache", JSON.stringify({cipher, rev, at: Date.now()})); }catch(e){}
+}
+function loadLocal(){
+  try{ const j = JSON.parse(localStorage.getItem("inweon_cache") || "null"); return j && j.cipher ? j : null; }catch(e){ return null; }
+}
+
+function pushHistory(text){
+  state.history = state.history || [];
+  state.history.unshift({t:kstNow(), text});
+  state.history = state.history.slice(0, 30);
+}
+
+async function save(pendingOp, label){
+  if(pendingOp) pendingOp(state);
+  state.rev = serverRev + 1;
+  const cipher = await encryptState(PW, state);
+  saveLocal(cipher, state.rev);
+  try{
+    const res = await apiPost(cipher, serverRev, false);
+    if(res.conflict) throw new Error("다른 사람이 방금 수정했어요. 잠시 후 다시 시도해주세요.");
+    serverRev = res.rev; state.rev = res.rev;
+  }catch(e){
+    if(String(e.message||"") === "NO_GH_TOKEN"){
+      // No server sync: local cache is the save. Tell the user to share the code.
+      lastSyncText = kstNow() + " (이 기기 저장 · 공유 코드로 전달)";
+      render();
+      if(label) toast(label + " — 다른 사람에게 공유 코드 복사로 전달해주세요");
+      return;
+    }
+    throw e;
+  }
+  lastSyncText = kstNow();
+  render();
+  if(label) toast(label);
+}
+
+async function midnightCheck(){
+  if(!state) return;
+  const today = kstDate();
+  if(state.lastResetDate === today) return;
+  const exc = state.personnel.filter(p => p.status === "excused");
+  const op = s => {
+    s.personnel.forEach(p => { if(p.status==="excused"){ p.status="present"; p.reason=null; p.detail=""; p.returnDate=""; } });
+    s.lastResetDate = today;
+    s.history = s.history || [];
+    s.history.unshift({t:kstNow(), text:`00시 자동 초기화 — 열외 ${exc.length}명 전원 현원 복귀`});
+    s.history = s.history.slice(0,30);
+  };
+  try{ await save(op, `00시 초기화: 열외 ${exc.length}명 현원 복귀`); }
+  catch(e){ console.warn("midnight reset failed", e); }
+}
+
+async function poll(){
+  if(!state || syncing) return;
+  syncing = true;
+  try{
+    const remote = await apiGet();
+    if(remote.cipher && remote.rev > serverRev){
+      const fresh = await decryptState(PW, remote.cipher);
+      state = fresh; serverRev = remote.rev;
+      lastSyncText = kstNow() + " (GitHub state.json)";
+      await midnightCheck();
+      render();
+    } else {
+      lastSyncText = kstNow();
+      await midnightCheck();
+      renderMeta();
+    }
+  }catch(e){
+    if(e && (e.name === "OperationError" || /decrypt/i.test(String(e.message||"")))){
+      lockOut("비밀번호가 바뀌었어요. 다시 로그인해주세요.");
+    }
+  }finally{ syncing = false; }
+}
+
+function lockOut(msg){
+  state = null; PW = null;
+  $("#app").style.display = "none";
+  $("#lock").style.display = "block";
+  $("#pw").value = "";
+  if(msg){ $("#pwErr").textContent = msg; toast(msg); }
+}
+
+function counts(){
+  const total = state.personnel.length;
+  const exc = state.personnel.filter(p=>p.status==="excused");
+  return {total, present: total - exc.length, excused: exc.length};
+}
+
+function render(){
+  const c = counts();
+  $("#stTotal").textContent = c.total;
+  $("#stPresent").textContent = c.present;
+  $("#stExcused").textContent = c.excused;
+  // 신분별
+  $("#catGrid").innerHTML = CATS.map(cat=>{
+    const list = state.personnel.filter(p=>p.cat===cat);
+    const e = list.filter(p=>p.status==="excused").length;
+    return `<div class="cat"><b>${cat}</b> ${list.length}명<br><span style="color:#16a34a">현원 ${list.length-e}</span> · <span style="color:#dc2626">열외 ${e}</span></div>`;
+  }).join("");
+  // 사유별 바
+  const max = Math.max(1, ...REASONS.map(r=>state.personnel.filter(p=>p.status==="excused"&&p.reason===r).length));
+  $("#reasonBar").innerHTML = `<b style="font-size:14px">열외 사유별</b>` + REASONS.map(r=>{
+    const n = state.personnel.filter(p=>p.status==="excused"&&p.reason===r).length;
+    return `<div class="row"><div class="rl">${r}</div><div class="track"><div class="fill" style="width:${(n/max)*100}%;background:${REASON_COLORS[r]}"></div></div><div class="rc">${n}명</div></div>`;
+  }).join("");
+  // 열외자 모아보기
+  const exc = state.personnel.filter(p=>p.status==="excused");
+  if(exc.length){
+    const byReason = REASONS.map(r=>({r, list:exc.filter(p=>p.reason===r)})).filter(x=>x.list.length);
+    $("#excBoard").innerHTML = `<div class="secttl">열외자 모아보기 <span>총 ${exc.length}명</span></div>` +
+      byReason.map(({r,list})=>`<div class="excboard"><div class="etag" style="color:${REASON_COLORS[r]}">${r} ${list.length}명</div>` +
+        list.map(p=>`<div class="erow"><span><b>${esc(p.name)}</b> ${esc(p.rank)} · ${esc(p.unit)}</span><span style="color:#6b7280">${esc(p.detail||"")}${p.returnDate?` · 복귀 ${esc(p.returnDate)}`:""}</span></div>`).join("") + `</div>`).join("");
+  } else {
+    $("#excBoard").innerHTML = `<div class="secttl">열외자 모아보기 <span>없음</span></div><div class="excboard" style="background:#f0fdf4;border-color:#bbf7d0">현재 열외자가 없습니다.</div>`;
+  }
+  // 소대별
+  const q = query.trim();
+  const html = UNITS.map(unit=>{
+    const all = state.personnel.filter(p=>p.unit===unit);
+    if(!all.length) return "";
+    let list = all;
+    if(filterStatus!=="all") list = list.filter(p=>p.status===filterStatus);
+    if(q) list = list.filter(p=>p.name.includes(q));
+    if(filterUnit!=="전체" && filterUnit!==unit) return "";
+    const e = all.filter(p=>p.status==="excused").length;
+    return `<div class="secttl">${esc(unit)} <span>현원 ${all.length-e} / 열외 ${e} · 총 ${all.length}명</span></div>
+    <div class="grid">${list.map(p=>`
+      <button class="card ${p.status==="excused"?"excused":""}" data-id="${esc(p.id)}">
+        <div class="nm">${esc(p.name)}${p.role?`<span class="rolebadge">${esc(p.role)}</span>`:""}</div>
+        <div class="rk">${esc(p.rank)} · ${esc(p.cat)}</div>
+        ${p.status==="excused"
+          ? `<span class="pill excused">${esc(p.reason||"열외")}</span><div class="dt">${esc(p.detail||"")}${p.returnDate?`<br>복귀 ${esc(p.returnDate)}`:""}</div>`
+          : `<span class="pill present">현원</span>`}
+      </button>`).join("") || `<div style="color:#6b7280;font-size:13px">표시할 인원이 없습니다.</div>`}</div>`;
+  }).join("");
+  $("#units").innerHTML = html;
+  document.querySelectorAll("#units .card").forEach(el=>el.addEventListener("click", ()=>openPersonModal(el.dataset.id)));
+  // 변경 내역
+  $("#hist").innerHTML = (state.history||[]).length
+    ? state.history.map(h=>`<div><span class="t">${esc(h.t)}</span><br>${esc(h.text)}</div>`).join("")
+    : `<div style="color:#6b7280">아직 변경 내역이 없습니다.</div>`;
+  renderMeta();
+}
+function renderMeta(){
+  if(!state) return;
+  $("#meta").textContent = `마지막 00시 초기화: ${state.lastResetDate || "-"} · 마지막 동기화: ${lastSyncText} · 리비전 #${serverRev} · GitHub Pages(공유 코드 방식)`;
+}
+
+function openModal(html){ $("#modal").innerHTML = html; $("#overlay").classList.add("open"); }
+function closeModal(){ $("#overlay").classList.remove("open"); }
+$("#overlay").addEventListener("click", e=>{ if(e.target.id==="overlay") closeModal(); });
+
+function openPersonModal(id){
+  const p = state.personnel.find(x=>x.id===id);
+  if(!p) return;
+  const isExc = p.status==="excused";
+  openModal(`
+    <h2>${esc(p.name)} · ${esc(p.rank)} (${esc(p.unit)})</h2>
+    <label>상태</label>
+    <div class="seg"><button id="mPresent" class="${!isExc?"on":""}">현원</button><button id="mExcused" class="${isExc?"on":""}">열외</button></div>
+    <div id="excFields" style="display:${isExc?"block":"none"}">
+      <label>열외 사유</label>
+      <select id="mReason">${REASONS.map(r=>`<option ${p.reason===r?"selected":""}>${r}</option>`).join("")}</select>
+      <label>세부 내용</label>
+      <input id="mDetail" value="${esc(p.detail||"")}" placeholder="예: 연가 3일">
+      <label>복귀 예정</label>
+      <input id="mReturn" type="date" value="${esc(p.returnDate||"")}">
+    </div>
+    <label>이름</label><input id="mName" value="${esc(p.name)}">
+    <label>계급</label><input id="mRank" value="${esc(p.rank)}">
+    <label>소속</label><select id="mUnit">${UNITS.map(u=>`<option ${p.unit===u?"selected":""}>${u}</option>`).join("")}</select>
+    <label>구분</label><select id="mCat">${CATS.map(c=>`<option ${p.cat===c?"selected":""}>${c}</option>`).join("")}</select>
+    <label>직책 (없으면 비움)</label><input id="mRole" value="${esc(p.role||"")}">
+    <div class="btns"><button class="btn ghost" id="mCancel">취소</button><button class="btn danger" id="mDelete">삭제</button><button class="btn" id="mSave">저장</button></div>
+  `);
+  let status = p.status;
+  const syncSeg = ()=>{ $("#mPresent").classList.toggle("on", status==="present"); $("#mExcused").classList.toggle("on", status==="excused"); $("#excFields").style.display = status==="excused"?"block":"none"; };
+  $("#mPresent").onclick = ()=>{ status="present"; syncSeg(); };
+  $("#mExcused").onclick = ()=>{ status="excused"; syncSeg(); };
+  $("#mCancel").onclick = closeModal;
+  $("#mDelete").onclick = async ()=>{
+    if(!confirm(`${p.name} 인원을 삭제할까요? 삭제해도 자정 초기화 때 돌아오지 않습니다.`)) return;
+    const op = s => { s.personnel = s.personnel.filter(x=>x.id!==id); pushHistory(`${p.name}(${p.unit}) 인원 삭제`); };
+    closeModal();
+    try{ await save(op, "삭제했어요"); }catch(e){ toast(e.message); }
+  };
+  $("#mSave").onclick = async ()=>{
+    const name = $("#mName").value.trim(), rank = $("#mRank").value.trim();
+    if(!name){ toast("이름을 입력해주세요."); return; }
+    const reason = status==="excused" ? $("#mReason").value : null;
+    const detail = status==="excused" ? $("#mDetail").value.trim() : "";
+    const returnDate = status==="excused" ? $("#mReturn").value : "";
+    const op = s => {
+      const t = s.personnel.find(x=>x.id===id); if(!t) return;
+      const before = t.status==="excused" ? `${t.reason||"열외"}` : "현원";
+      Object.assign(t, {name, rank, unit:$("#mUnit").value, cat:$("#mCat").value, role:$("#mRole").value.trim(), status, reason, detail, returnDate});
+      const after = status==="excused" ? `${reason}${detail?` (${detail})`:""}` : "현원";
+      pushHistory(`${name}(${t.unit}) ${before} → ${after}`);
+    };
+    closeModal();
+    try{ await save(op, "저장했어요"); }catch(e){ toast(e.message); }
+  };
+}
+
+function openAddModal(){
+  openModal(`
+    <h2>인원 추가</h2>
+    <label>이름</label><input id="aName" placeholder="이름">
+    <label>계급</label><input id="aRank" placeholder="예: 일병 / 하사 / 소위 (병은 '병' 입력)">
+    <div class="row2"><div><label>소속</label><select id="aUnit">${UNITS.map(u=>`<option>${u}</option>`).join("")}</select></div>
+    <div><label>구분</label><select id="aCat">${CATS.map(c=>`<option>${c}</option>`).join("")}</select></div></div>
+    <label>직책 (없으면 비움)</label><input id="aRole" placeholder="예: 소대장">
+    <div class="btns"><button class="btn ghost" id="aCancel">취소</button><button class="btn" id="aSave">추가</button></div>
+  `);
+  $("#aCancel").onclick = closeModal;
+  $("#aSave").onclick = async ()=>{
+    const name = $("#aName").value.trim(), rank = $("#aRank").value.trim();
+    if(!name || !rank){ toast("이름과 계급을 입력해주세요."); return; }
+    const id = "p" + Date.now().toString(36) + Math.floor(Math.random()*1000);
+    const op = s => { s.personnel.push({id, unit:$("#aUnit").value, cat:$("#aCat").value, rank, name, role:$("#aRole").value.trim(), status:"present", reason:null, detail:"", returnDate:""}); pushHistory(`${name}(${$("#aUnit").value}) 인원 추가`); };
+    closeModal();
+    try{ await save(op, "추가했어요"); }catch(e){ toast(e.message); }
+  };
+}
+
+function openChgPwModal(){
+  openModal(`
+    <h2>비밀번호 변경</h2>
+    <p style="font-size:13px;color:#6b7280">바꾼 뒤에는 다른 사람들에게 새 비밀번호를 따로 알려줘야 합니다. 이미 열어둔 화면은 다음 동기화 때 다시 로그인해야 합니다.</p>
+    <label>현재 비밀번호</label><input id="cOld" type="password">
+    <label>새 비밀번호 (8자 이상, 영문+숫자)</label><input id="cNew" type="password">
+    <label>새 비밀번호 확인</label><input id="cNew2" type="password">
+    <div class="btns"><button class="btn ghost" id="cCancel">취소</button><button class="btn" id="cSave">변경</button></div>
+  `);
+  $("#cCancel").onclick = closeModal;
+  $("#cSave").onclick = async ()=>{
+    const oldPw = $("#cOld").value, nw = $("#cNew").value, nw2 = $("#cNew2").value;
+    if(oldPw !== PW){ toast("현재 비밀번호가 틀렸어요."); return; }
+    if(nw.length < 8 || !/[A-Za-z]/.test(nw) || !/[0-9]/.test(nw)){ toast("새 비밀번호는 8자 이상 영문+숫자 조합이어야 합니다."); return; }
+    if(nw !== nw2){ toast("새 비밀번호가 일치하지 않아요."); return; }
+    closeModal();
+    try{
+      const oldPwKeep = PW;
+      PW = nw;
+      state.rev = serverRev + 1;
+      const cipher = await encryptState(PW, state);
+      saveLocal(cipher, serverRev + 1);
+      try{ const res = await apiPost(cipher, serverRev, false); serverRev = res.rev; state.rev = res.rev; }catch(e){ if(String(e.message||"") !== "NO_GH_TOKEN") throw e; serverRev = serverRev + 1; state.rev = serverRev; }
+      toast("비밀번호를 바꿨어요. 새 비밀번호와 공유 코드를 모두에게 따로 알려주세요.");
+      render();
+    }catch(e){ PW = oldPwKeep; toast("변경 실패: " + e.message); }
+  };
+}
+
+// 잠금 해제
+async function unlock(){
+  const pw = $("#pw").value;
+  if(!pw){ $("#pwErr").textContent = "비밀번호를 입력해주세요."; return; }
+  $("#unlockBtn").textContent = "확인 중…"; $("#unlockBtn").disabled = true;
+  try{
+    let st = null, rev = 0;
+    try{
+      const remote = await apiGet();
+      if(remote.cipher){ st = await decryptState(pw, remote.cipher); rev = remote.rev; }
+    }catch(e){ /* state.json unavailable: fall through to seed/local */ }
+    if(!st){
+      const local = loadLocal();
+      if(local){ try{ st = await decryptState(pw, local.cipher); rev = local.rev; }catch(e){ st = null; } }
+    }
+    if(!st){ st = await decryptState(pw, SEED_CIPHER); rev = 0; }
+    PW = pw; state = st; serverRev = rev;
+    $("#lock").style.display = "none";
+    $("#app").style.display = "block";
+    await midnightCheck();
+    render();
+    toast("열렸어요");
+  }catch(e){
+    $("#pwErr").textContent = "비밀번호가 맞지 않습니다.";
+  }finally{
+    $("#unlockBtn").textContent = "열기"; $("#unlockBtn").disabled = false;
+  }
+}
+$("#unlockBtn").addEventListener("click", unlock);
+$("#pw").addEventListener("keydown", e=>{ if(e.key==="Enter") unlock(); });
+
+// 초기화 (비밀번호 분실 시): 이 기기에서 초기 57명으로 되돌리고 공유 코드를 보여줌
+let resetArm = false;
+$("#resetBtn").addEventListener("click", async ()=>{
+  if(!resetArm){ resetArm = true; $("#resetBtn").textContent = "정말 초기화할까요? 이 기기가 초기 57명으로 돌아갑니다. 다른 사람에게도 공유 코드로 알려야 해요. 다시 누르면 초기화됩니다."; setTimeout(()=>{ resetArm=false; $("#resetBtn").textContent="비밀번호를 잊었어요 (초기화)"; }, 8000); return; }
+  resetArm = false;
+  try{
+    const initPw = prompt("초기 비밀번호를 입력하세요 (초기 비밀번호를 모르면 초기화가 안 됩니다)");
+    if(!initPw){ $("#pwErr").textContent = "초기 비밀번호를 입력해야 초기화할 수 있어요."; return; }
+    const st = await decryptState(initPw, SEED_CIPHER);
+    state = st; serverRev = 0;
+    const cipher = await encryptState(initPw, state);
+    saveLocal(cipher, 0);
+    $("#resetBtn").textContent = "비밀번호를 잊었어요 (초기화)";
+    $("#pwErr").textContent = "초기화했어요. 초기 비밀번호로 다시 열어주세요. 다른 사람에게는 공유 코드를 보내야 해요.";
+    toast("초기 57명으로 초기화했어요");
+  }catch(e){ $("#pwErr").textContent = "초기화 실패: " + e.message; }
+});
+
+
+// 필터
+document.querySelectorAll("[data-f]").forEach(b=>b.addEventListener("click", ()=>{
+  document.querySelectorAll("[data-f]").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on"); filterStatus = b.dataset.f; render();
+}));
+$("#q").addEventListener("input", e=>{ query = e.target.value; render(); });
+(function(){
+  const uc = $("#unitChips");
+  ["전체", ...UNITS].forEach(u=>{
+    const b = document.createElement("button");
+    b.className = "chip" + (u==="전체"?" on":""); b.textContent = u;
+    b.addEventListener("click", ()=>{ filterUnit = u; uc.querySelectorAll(".chip").forEach(x=>x.classList.remove("on")); b.classList.add("on"); render(); });
+    uc.appendChild(b);
+  });
+})();
+
+$("#addBtn").addEventListener("click", openAddModal);
+$("#chgPwBtn").addEventListener("click", openChgPwModal);
+$("#lockBtn").addEventListener("click", ()=>lockOut());
+// 공유 코드: 현재 암호문을 복사해서 카톡으로 보내고, 받는 사람은 붙여넣기로 불러옴
+async function currentCipher(){ return encryptState(PW, state); }
+$("#shareBtn").addEventListener("click", async ()=>{
+  if(!state) return;
+  try{
+    const code = await currentCipher();
+    await navigator.clipboard.writeText(code);
+    toast("공유 코드를 복사했어요. 카톡으로 보내주세요.");
+  }catch(e){
+    openModal(`<h2>공유 코드</h2><p style="font-size:13px;color:#6b7280">아래 코드를 복사해서 카톡으로 보내주세요.</p><textarea id="shareCode" rows="6" readonly></textarea><div class="btns"><button class="btn" id="scClose">닫기</button></div>`);
+    currentCipher().then(c=>{ document.getElementById("shareCode").value = c; });
+    document.getElementById("scClose").onclick = closeModal;
+  }
+});
+$("#importBtn").addEventListener("click", ()=>{
+  openModal(`<h2>공유 코드 붙여넣기</h2><p style="font-size:13px;color:#6b7280">받은 공유 코드를 붙여넣으면 같은 상태로 바뀝니다.</p><textarea id="impCode" rows="6" placeholder="공유 코드를 붙여넣으세요"></textarea><div class="btns"><button class="btn ghost" id="impCancel">취소</button><button class="btn" id="impApply">불러오기</button></div>`);
+  document.getElementById("impCancel").onclick = closeModal;
+  document.getElementById("impApply").onclick = async ()=>{
+    const code = document.getElementById("impCode").value.trim();
+    if(!code){ toast("코드를 붙여넣어주세요."); return; }
+    try{
+      const fresh = await decryptState(PW, code);
+      state = fresh; serverRev = fresh.rev || 0;
+      saveLocal(code, serverRev);
+      closeModal(); render(); toast("공유 코드를 불러왔어요");
+    }catch(e){ toast("코드를 열 수 없어요. 비밀번호가 맞는지, 코드가 잘렸는지 확인해주세요."); }
+  };
+});
+$("#ghBtn").addEventListener("click", ()=>{
+  const has = !!ghToken();
+  openModal(`<h2>GitHub 동기화 (선택)</h2>
+  <p style="font-size:13px;color:#6b7280;line-height:1.7">이 페이지는 서버가 없어서 기본적으로 자동 동기화가 안 됩니다. 저장소 소유자가 fine-grained PAT(권한: Contents 읽기·쓰기, 이 저장소만)를 직접 입력하면, 저장이 GitHub state.json에 올라가 다른 사람 화면에도 10초 폴링으로 반영됩니다. 토큰은 이 브라우저 세션에만 저장되고 저장소에는 절대 올라가지 않습니다. 토큰이 있으면 그 토큰을 아는 사람은 저장소를 쓸 수 있으니, 소유자만 입력하세요. 현재 상태: <b>${has?"설정됨":"미설정"}</b></p>
+  <label>GitHub PAT (fine-grained, contents:write, 이 저장소만)</label><input id="ghPat" type="password" placeholder="ghp_... (입력하지 않으면 공유 코드 방식)">
+  <div class="btns"><button class="btn ghost" id="ghClear">지우기</button><button class="btn ghost" id="ghCancel">취소</button><button class="btn" id="ghSave">저장</button></div>`);
+  document.getElementById("ghCancel").onclick = closeModal;
+  document.getElementById("ghClear").onclick = ()=>{ try{ sessionStorage.removeItem("gh_pat"); }catch(e){} closeModal(); toast("GitHub 토큰을 지웠어요"); };
+  document.getElementById("ghSave").onclick = ()=>{ const v = document.getElementById("ghPat").value.trim(); if(!v){ toast("토큰을 입력해주세요."); return; } try{ sessionStorage.setItem("gh_pat", v); }catch(e){} closeModal(); toast("GitHub 동기화를 켰어요. 다음 저장부터 state.json에 올라갑니다."); };
+});
+setInterval(()=>{ if(state) poll(); }, 10000);
+setInterval(()=>{ if(state) midnightCheck(); }, 30000);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && state) poll(); });
+</script>
+</body>
+</html>
