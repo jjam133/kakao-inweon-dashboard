@@ -48,16 +48,19 @@ h1{font-size:20px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px;cursor:pointer;text-align:left;width:100%;font-family:inherit}
 .card.excused{border-color:#fca5a5;background:#fff7f7}
+.card.scheduled{border-color:#93c5fd;background:#eff6ff}
 .card .nm{font-size:16px;font-weight:700}
 .card .rk{font-size:12px;color:var(--muted);margin-top:1px}
 .card .pill{display:inline-block;margin-top:7px;font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px}
 .pill.present{background:var(--green-bg);color:#166534}
 .pill.excused{background:#fee2e2;color:#991b1b}
+.pill.scheduled{background:#dbeafe;color:#1d4ed8}
 .card .dt{font-size:12px;color:var(--muted);margin-top:5px}
 .rolebadge{display:inline-block;font-size:11px;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 6px;margin-left:5px;font-weight:700}
 .excboard{background:#fff7f7;border:1px solid #fecaca;border-radius:12px;padding:12px;margin-bottom:6px}
-.excboard .erow{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;margin:4px 0}
-.excboard .etag{font-weight:700}
+.schedboard{background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:12px;margin-bottom:6px}
+.excboard .erow,.schedboard .erow{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;margin:4px 0}
+.excboard .etag,.schedboard .etag{font-weight:700}
 .hist{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px}
 .hist div{padding:4px 0;border-bottom:1px dashed #eee}
 .hist div:last-child{border-bottom:0}
@@ -161,6 +164,14 @@ function kstDate(d=new Date()){ return new Intl.DateTimeFormat("en-CA",{timeZone
 function kstNow(){ return new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date()); }
 function fmtMD(d){ if(!d) return ""; const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[2] + "/" + m[3] : String(d); }
 function dateText(p){ if(p.startDate && p.returnDate) return fmtMD(p.startDate) + "~" + fmtMD(p.returnDate); if(p.returnDate) return "복귀 " + fmtMD(p.returnDate); if(p.startDate) return fmtMD(p.startDate) + "~"; return ""; }
+function isScheduledExcuse(p, today=kstDate()){ return p.status==="excused" && !!p.startDate && p.startDate>today && (!p.returnDate || p.returnDate>=p.startDate); }
+function isExcusedOn(p, today=kstDate()){ return p.status==="excused" && (!p.startDate || p.startDate<=today) && (!p.returnDate || p.returnDate>=today); }
+function effectiveStatus(p, today=kstDate()){ return isExcusedOn(p, today) ? "excused" : "present"; }
+function statusLabel(p, today=kstDate()){
+  if(isScheduledExcuse(p, today)) return `${p.reason||"열외"} 예정${dateText(p)?` (${dateText(p)})`:""}`;
+  if(isExcusedOn(p, today)) return `${p.reason||"열외"}${p.detail?` (${p.detail})`:""}`;
+  return "현원";
+}
 
 async function deriveKey(pw, saltB64){
   const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
@@ -251,16 +262,24 @@ async function midnightCheck(){
   const today = kstDate();
   if(state.lastResetDate === today) return;
   const exc = state.personnel.filter(p => p.status === "excused");
-  const keep = exc.filter(p => p.returnDate && p.returnDate >= today);
-  const back = exc.filter(p => !p.returnDate || p.returnDate < today);
+  const scheduled = exc.filter(p => isScheduledExcuse(p, today));
+  const keep = exc.filter(p => isExcusedOn(p, today) && (p.startDate === today || (p.returnDate && p.returnDate >= today)));
+  const back = exc.filter(p => !scheduled.includes(p) && !keep.includes(p));
+  const started = exc.filter(p => p.startDate === today && isExcusedOn(p, today));
+  const parts = [`열외 ${exc.length}명 중 ${back.length}명 현원 복귀`];
+  if(keep.length) parts.push(`${keep.length}명 기간 열외 유지`);
+  if(scheduled.length) parts.push(`${scheduled.length}명 열외 예정 유지`);
+  if(started.length) parts.push(`${started.length}명 예정 열외 시작`);
+  const summary = parts.join(", ");
+  const backIds = new Set(back.map(p => p.id));
   const op = s => {
-    s.personnel.forEach(p => { if(p.status==="excused" && (!p.returnDate || p.returnDate < today)){ p.status="present"; p.reason=null; p.detail=""; p.returnDate=""; p.startDate=""; } });
+    s.personnel.forEach(p => { if(backIds.has(p.id)){ p.status="present"; p.reason=null; p.detail=""; p.returnDate=""; p.startDate=""; } });
     s.lastResetDate = today;
     s.history = s.history || [];
-    s.history.unshift({t:kstNow(), text: keep.length ? `00시 자동 초기화 — 열외 ${exc.length}명 중 ${back.length}명 현원 복귀, ${keep.length}명 기간 열외 유지` : `00시 자동 초기화 — 열외 ${exc.length}명 전원 현원 복귀`});
+    s.history.unshift({t:kstNow(), text:`00시 자동 초기화 — ${summary}`});
     s.history = s.history.slice(0,30);
   };
-  try{ await save(op, keep.length ? `00시 초기화: 열외 ${exc.length}명 중 ${back.length}명 현원 복귀, ${keep.length}명 기간 열외 유지` : `00시 초기화: 열외 ${exc.length}명 현원 복귀`); }
+  try{ await save(op, `00시 초기화: ${summary}`); }
   catch(e){ console.warn("midnight reset failed", e); }
 }
 
@@ -297,11 +316,12 @@ function lockOut(msg){
 
 function counts(){
   const total = state.personnel.length;
-  const exc = state.personnel.filter(p=>p.status==="excused");
+  const exc = state.personnel.filter(p=>isExcusedOn(p));
   return {total, present: total - exc.length, excused: exc.length};
 }
 
 function render(){
+  const today = kstDate();
   const c = counts();
   $("#stTotal").textContent = c.total;
   $("#stPresent").textContent = c.present;
@@ -309,44 +329,57 @@ function render(){
   // 신분별
   $("#catGrid").innerHTML = CATS.map(cat=>{
     const list = state.personnel.filter(p=>p.cat===cat);
-    const e = list.filter(p=>p.status==="excused").length;
+    const e = list.filter(p=>isExcusedOn(p, today)).length;
     return `<div class="cat"><b>${cat}</b> ${list.length}명<br><span style="color:#16a34a">현원 ${list.length-e}</span> · <span style="color:#dc2626">열외 ${e}</span></div>`;
   }).join("");
   // 사유별 바
-  const max = Math.max(1, ...REASONS.map(r=>state.personnel.filter(p=>p.status==="excused"&&p.reason===r).length));
+  const max = Math.max(1, ...REASONS.map(r=>state.personnel.filter(p=>isExcusedOn(p, today)&&p.reason===r).length));
   $("#reasonBar").innerHTML = `<b style="font-size:14px">열외 사유별</b>` + REASONS.map(r=>{
-    const n = state.personnel.filter(p=>p.status==="excused"&&p.reason===r).length;
+    const n = state.personnel.filter(p=>isExcusedOn(p, today)&&p.reason===r).length;
     return `<div class="row"><div class="rl">${r}</div><div class="track"><div class="fill" style="width:${(n/max)*100}%;background:${REASON_COLORS[r]}"></div></div><div class="rc">${n}명</div></div>`;
   }).join("");
-  // 열외자 모아보기
-  const exc = state.personnel.filter(p=>p.status==="excused");
+  // 열외자 모아보기 (시작일이 미래인 예정 열외는 현원으로 계산하고 따로 표시)
+  const exc = state.personnel.filter(p=>isExcusedOn(p, today));
+  const scheduled = state.personnel.filter(p=>isScheduledExcuse(p, today)).sort((a,b)=>String(a.startDate).localeCompare(String(b.startDate)) || a.name.localeCompare(b.name));
+  let boardHtml = "";
   if(exc.length){
     const byReason = REASONS.map(r=>({r, list:exc.filter(p=>p.reason===r)})).filter(x=>x.list.length);
-    $("#excBoard").innerHTML = `<div class="secttl">열외자 모아보기 <span>총 ${exc.length}명</span></div>` +
+    boardHtml += `<div class="secttl">열외자 모아보기 <span>총 ${exc.length}명</span></div>` +
       byReason.map(({r,list})=>`<div class="excboard"><div class="etag" style="color:${REASON_COLORS[r]}">${r} ${list.length}명</div>` +
         list.map(p=>`<div class="erow"><span><b>${esc(p.name)}</b> ${esc(p.rank)} · ${esc(p.unit)}</span><span style="color:#6b7280">${esc(p.detail||"")}${dateText(p)?` · ${esc(dateText(p))}`:""}</span></div>`).join("") + `</div>`).join("");
   } else {
-    $("#excBoard").innerHTML = `<div class="secttl">열외자 모아보기 <span>없음</span></div><div class="excboard" style="background:#f0fdf4;border-color:#bbf7d0">현재 열외자가 없습니다.</div>`;
+    boardHtml += `<div class="secttl">열외자 모아보기 <span>없음</span></div><div class="excboard" style="background:#f0fdf4;border-color:#bbf7d0">현재 열외자가 없습니다.</div>`;
   }
+  if(scheduled.length){
+    boardHtml += `<div class="secttl">열외 예정 <span>총 ${scheduled.length}명 · 시작일까지 현원</span></div><div class="schedboard">` +
+      scheduled.map(p=>`<div class="erow"><span><b>${esc(p.name)}</b> ${esc(p.rank)} · ${esc(p.unit)}</span><span class="etag" style="color:${REASON_COLORS[p.reason]||"#1d4ed8"}">${esc(p.reason||"열외")} 예정</span><span style="color:#6b7280">${esc(p.detail||"")}${dateText(p)?` · ${esc(dateText(p))}`:""}</span></div>`).join("") + `</div>`;
+  }
+  $("#excBoard").innerHTML = boardHtml;
   // 소대별
   const q = query.trim();
   const html = UNITS.map(unit=>{
     const all = state.personnel.filter(p=>p.unit===unit);
     if(!all.length) return "";
     let list = all;
-    if(filterStatus!=="all") list = list.filter(p=>p.status===filterStatus);
+    if(filterStatus!=="all") list = list.filter(p=>effectiveStatus(p, today)===filterStatus);
     if(q) list = list.filter(p=>p.name.includes(q));
     if(filterUnit!=="전체" && filterUnit!==unit) return "";
-    const e = all.filter(p=>p.status==="excused").length;
+    const e = all.filter(p=>isExcusedOn(p, today)).length;
     return `<div class="secttl">${esc(unit)} <span>현원 ${all.length-e} / 열외 ${e} · 총 ${all.length}명</span></div>
-    <div class="grid">${list.map(p=>`
-      <button class="card ${p.status==="excused"?"excused":""}" data-id="${esc(p.id)}">
+    <div class="grid">${list.map(p=>{
+      const excusedNow = isExcusedOn(p, today);
+      const scheduledNow = isScheduledExcuse(p, today);
+      return `
+      <button class="card ${excusedNow?"excused":scheduledNow?"scheduled":""}" data-id="${esc(p.id)}">
         <div class="nm">${esc(p.name)}${p.role?`<span class="rolebadge">${esc(p.role)}</span>`:""}</div>
         <div class="rk">${esc(p.rank)} · ${esc(p.cat)}</div>
-        ${p.status==="excused"
+        ${excusedNow
           ? `<span class="pill excused">${esc(p.reason||"열외")}</span><div class="dt">${esc(p.detail||"")}${dateText(p)?`<br>${esc(dateText(p))}`:""}</div>`
-          : `<span class="pill present">현원</span>`}
-      </button>`).join("") || `<div style="color:#6b7280;font-size:13px">표시할 인원이 없습니다.</div>`}</div>`;
+          : scheduledNow
+            ? `<span class="pill scheduled">현원 · ${esc(p.reason||"열외")} 예정</span><div class="dt">${esc(p.detail||"")}${dateText(p)?`<br>${esc(dateText(p))}`:""}</div>`
+            : `<span class="pill present">현원</span>`}
+      </button>`;
+    }).join("") || `<div style="color:#6b7280;font-size:13px">표시할 인원이 없습니다.</div>`}</div>`;
   }).join("");
   $("#units").innerHTML = html;
   document.querySelectorAll("#units .card").forEach(el=>el.addEventListener("click", ()=>openPersonModal(el.dataset.id)));
@@ -373,13 +406,14 @@ function openPersonModal(id){
     <h2>${esc(p.name)} · ${esc(p.rank)} (${esc(p.unit)})</h2>
     <label>상태</label>
     <div class="seg"><button id="mPresent" class="${!isExc?"on":""}">현원</button><button id="mExcused" class="${isExc?"on":""}">열외</button></div>
+    <div id="mStatusNote" style="font-size:13px;color:#1d4ed8;margin-top:8px"></div>
     <div id="excFields" style="display:${isExc?"block":"none"}">
       <label>열외 사유</label>
       <select id="mReason">${REASONS.map(r=>`<option ${p.reason===r?"selected":""}>${r}</option>`).join("")}</select>
       <label>세부 내용</label>
       <input id="mDetail" value="${esc(p.detail||"")}" placeholder="예: 연가 3일">
       <div class="row2"><div><label>열외 시작일</label><input id="mStart" type="date" value="${esc(p.startDate||"")}"></div><div><label>열외 종료일 (복귀 예정)</label><input id="mReturn" type="date" value="${esc(p.returnDate||"")}"></div></div>
-      <div style="font-size:12px;color:#6b7280;margin-top:4px">종료일을 비워두면 다음 자정에 현원으로 돌아갑니다. 종료일까지는 자정에도 열외로 유지됩니다.</div>
+      <div style="font-size:12px;color:#6b7280;margin-top:4px">시작일이 오늘보다 뒤면 시작일 00시부터 열외로 잡히고, 그전까지는 현원입니다. 종료일까지는 자정에도 열외로 유지됩니다. 종료일을 비워두면 시작일 다음 자정에 현원으로 돌아갑니다.</div>
     </div>
     <label>이름</label><input id="mName" value="${esc(p.name)}">
     <label>계급</label><input id="mRank" value="${esc(p.rank)}">
@@ -389,7 +423,19 @@ function openPersonModal(id){
     <div class="btns"><button class="btn ghost" id="mCancel">취소</button><button class="btn danger" id="mDelete">삭제</button><button class="btn" id="mSave">저장</button></div>
   `);
   let status = p.status;
-  const syncSeg = ()=>{ $("#mPresent").classList.toggle("on", status==="present"); $("#mExcused").classList.toggle("on", status==="excused"); $("#excFields").style.display = status==="excused"?"block":"none"; };
+  const syncNote = ()=>{
+    const note = $("#mStatusNote");
+    if(status!=="excused"){ note.textContent = "현원으로 저장됩니다."; return; }
+    const start = $("#mStart").value, end = $("#mReturn").value, today = kstDate();
+    if(start && end && end<start) note.textContent = "종료일이 시작일보다 빠릅니다.";
+    else if(end && end<today) note.textContent = "종료일이 이미 지났습니다.";
+    else if(start && start>today) note.textContent = `${fmtMD(start)} 전까지는 현원이고, ${fmtMD(start)} 00시부터 열외로 잡힙니다.`;
+    else note.textContent = "저장하면 오늘부터 열외로 잡힙니다.";
+  };
+  const syncSeg = ()=>{ $("#mPresent").classList.toggle("on", status==="present"); $("#mExcused").classList.toggle("on", status==="excused"); $("#excFields").style.display = status==="excused"?"block":"none"; syncNote(); };
+  $("#mStart").addEventListener("input", syncNote);
+  $("#mReturn").addEventListener("input", syncNote);
+  syncNote();
   $("#mPresent").onclick = ()=>{ status="present"; syncSeg(); };
   $("#mExcused").onclick = ()=>{ status="excused"; syncSeg(); };
   $("#mCancel").onclick = closeModal;
@@ -406,15 +452,18 @@ function openPersonModal(id){
     const detail = status==="excused" ? $("#mDetail").value.trim() : "";
     const startDate = status==="excused" ? $("#mStart").value : "";
     const returnDate = status==="excused" ? $("#mReturn").value : "";
+    if(status==="excused" && startDate && returnDate && returnDate<startDate){ toast("종료일이 시작일보다 빠릅니다. 날짜를 다시 확인해주세요."); return; }
+    if(status==="excused" && returnDate && returnDate<kstDate()){ toast("종료일이 이미 지났습니다. 날짜를 다시 확인해주세요."); return; }
+    const saveLabel = status==="excused" && startDate>kstDate() ? "열외 예정으로 저장했어요" : "저장했어요";
     const op = s => {
       const t = s.personnel.find(x=>x.id===id); if(!t) return;
-      const before = t.status==="excused" ? `${t.reason||"열외"}` : "현원";
+      const before = statusLabel(t);
       Object.assign(t, {name, rank, unit:$("#mUnit").value, cat:$("#mCat").value, role:$("#mRole").value.trim(), status, reason, detail, returnDate, startDate});
-      const after = status==="excused" ? `${reason}${detail?` (${detail})`:""}` : "현원";
+      const after = statusLabel(t);
       pushHistory(`${name}(${t.unit}) ${before} → ${after}`);
     };
     closeModal();
-    try{ await save(op, "저장했어요"); }catch(e){ toast(e.message); }
+    try{ await save(op, saveLabel); }catch(e){ toast(e.message); }
   };
 }
 
