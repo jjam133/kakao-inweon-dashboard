@@ -161,14 +161,42 @@ function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="bl
 function kstDate(d=new Date()){ return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).format(d); }
 function kstNow(){ return new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date()); }
 function fmtMD(d){ if(!d) return ""; const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[2] + "/" + m[3] : String(d); }
-function dateText(p){ if(p.startDate && p.returnDate) return fmtMD(p.startDate) + "~" + fmtMD(p.returnDate); if(p.returnDate) return "복귀 " + fmtMD(p.returnDate); if(p.startDate) return fmtMD(p.startDate) + "~"; return ""; }
-function isScheduledExcuse(p, today=kstDate()){ return p.status==="excused" && !!p.startDate && p.startDate>today && (!p.returnDate || p.returnDate>=p.startDate); }
-function isExcusedOn(p, today=kstDate()){ return p.status==="excused" && (!p.startDate || p.startDate<=today) && (!p.returnDate || p.returnDate>=today); }
+function dateText(p){ if(!p) return ""; if(p.startDate && p.returnDate) return fmtMD(p.startDate) + "~" + fmtMD(p.returnDate); if(p.returnDate) return "복귀 " + fmtMD(p.returnDate); if(p.startDate) return fmtMD(p.startDate) + "~"; return ""; }
+// 예약 열외는 현재 상태와 따로 저장한다. 예전 방식(미래 시작일을 본 상태에 저장한 기록)도 예약으로 읽는다.
+function scheduledExcuseOf(p, today=kstDate()){
+  if(p.scheduledExcuse && p.scheduledExcuse.startDate) return p.scheduledExcuse;
+  if(p.status==="excused" && p.startDate && p.startDate>today && (!p.returnDate || p.returnDate>=p.startDate))
+    return {reason:p.reason, detail:p.detail||"", startDate:p.startDate, returnDate:p.returnDate||""};
+  return null;
+}
+function isScheduledExcuse(p, today=kstDate()){
+  const s = scheduledExcuseOf(p, today);
+  return !!s && s.startDate>today && (!s.returnDate || s.returnDate>=s.startDate);
+}
+function isScheduledActive(p, today=kstDate()){
+  const s = p.scheduledExcuse;
+  return !!s && !!s.startDate && s.startDate<=today && (s.returnDate ? s.returnDate>=today : s.startDate===today);
+}
+function currentExcuseOf(p, today=kstDate()){
+  if(p.status!=="excused") return null;
+  if(p.startDate && p.startDate>today) return null;
+  if(p.returnDate && p.returnDate<today) return null;
+  return {reason:p.reason, detail:p.detail||"", startDate:p.startDate||"", returnDate:p.returnDate||""};
+}
+function effectiveExcuse(p, today=kstDate()){
+  if(isScheduledActive(p, today)) return p.scheduledExcuse;
+  return currentExcuseOf(p, today);
+}
+function isExcusedOn(p, today=kstDate()){ return !!effectiveExcuse(p, today); }
 function effectiveStatus(p, today=kstDate()){ return isExcusedOn(p, today) ? "excused" : "present"; }
 function statusLabel(p, today=kstDate()){
-  if(isScheduledExcuse(p, today)) return `${p.reason||"열외"} 예정${dateText(p)?` (${dateText(p)})`:""}`;
-  if(isExcusedOn(p, today)) return `${p.reason||"열외"}${p.detail?` (${p.detail})`:""}`;
-  return "현원";
+  const eff = effectiveExcuse(p, today);
+  const base = eff ? `${eff.reason||"열외"}${eff.detail?` (${eff.detail})`:""}` : "현원";
+  if(isScheduledExcuse(p, today)){
+    const s = scheduledExcuseOf(p, today);
+    return `${base} · ${s.reason||"열외"} 예정 ${dateText(s)}`;
+  }
+  return base;
 }
 
 async function deriveKey(pw, saltB64){
@@ -259,19 +287,47 @@ async function midnightCheck(){
   if(!state) return;
   const today = kstDate();
   if(state.lastResetDate === today) return;
-  const exc = state.personnel.filter(p => p.status === "excused");
-  const scheduled = exc.filter(p => isScheduledExcuse(p, today));
-  const keep = exc.filter(p => isExcusedOn(p, today) && (p.startDate === today || (p.returnDate && p.returnDate >= today)));
-  const back = exc.filter(p => !scheduled.includes(p) && !keep.includes(p));
-  const started = exc.filter(p => p.startDate === today && isExcusedOn(p, today));
-  const parts = [`열외 ${exc.length}명 중 ${back.length}명 현원 복귀`];
-  if(keep.length) parts.push(`${keep.length}명 기간 열외 유지`);
-  if(scheduled.length) parts.push(`${scheduled.length}명 열외 예정 유지`);
-  if(started.length) parts.push(`${started.length}명 예정 열외 시작`);
+  let back=0, keep=0, scheduled=0, started=0, scheduledBack=0, affected=0;
+  const clearCurrent = new Set(), clearScheduled = new Set();
+  state.personnel.forEach(p=>{
+    let touched = false;
+    if(p.status==="excused"){
+      touched = true;
+      if(p.startDate && p.startDate>today && (!p.returnDate || p.returnDate>=p.startDate)){
+        scheduled++; // 예전 방식의 미래 예약은 시작일까지 유지
+      } else if(p.startDate===today || (p.returnDate && p.returnDate>=today && (!p.startDate || p.startDate<=today))){
+        keep++;
+        if(p.startDate===today) started++;
+      } else {
+        back++; clearCurrent.add(p.id);
+      }
+    }
+    const s = p.scheduledExcuse;
+    if(s && s.startDate){
+      touched = true;
+      if(s.startDate>today && (!s.returnDate || s.returnDate>=s.startDate)){
+        scheduled++;
+      } else if(s.startDate===today){
+        started++; keep++;
+      } else if(s.returnDate && s.returnDate>=today && s.startDate<=today){
+        keep++;
+      } else {
+        scheduledBack++; clearScheduled.add(p.id);
+      }
+    }
+    if(touched) affected++;
+  });
+  const parts = [`열외·예약 ${affected}명 중 ${back}명 현원 복귀`];
+  if(keep) parts.push(`${keep}명 기간 열외 유지`);
+  if(scheduled) parts.push(`${scheduled}명 열외 예정 유지`);
+  if(started) parts.push(`${started}명 예정 열외 시작`);
+  if(scheduledBack) parts.push(`${scheduledBack}명 예약 열외 종료`);
   const summary = parts.join(", ");
-  const backIds = new Set(back.map(p => p.id));
   const op = s => {
-    s.personnel.forEach(p => { if(backIds.has(p.id)){ p.status="present"; p.reason=null; p.detail=""; p.returnDate=""; p.startDate=""; } });
+    s.personnel.forEach(p=>{
+      if(clearCurrent.has(p.id)){ p.status="present"; p.reason=null; p.detail=""; p.returnDate=""; p.startDate=""; }
+      if(clearScheduled.has(p.id)){ p.scheduledExcuse=null; }
+    });
     s.lastResetDate = today;
     s.history = s.history || [];
     s.history.unshift({t:kstNow(), text:`00시 자동 초기화 — ${summary}`});
@@ -331,26 +387,26 @@ function render(){
     return `<div class="cat"><b>${cat}</b> ${list.length}명<br><span style="color:#16a34a">현원 ${list.length-e}</span> · <span style="color:#dc2626">열외 ${e}</span></div>`;
   }).join("");
   // 사유별 바
-  const max = Math.max(1, ...REASONS.map(r=>state.personnel.filter(p=>isExcusedOn(p, today)&&p.reason===r).length));
+  const max = Math.max(1, ...REASONS.map(r=>state.personnel.filter(p=>{ const e=effectiveExcuse(p, today); return e&&e.reason===r; }).length));
   $("#reasonBar").innerHTML = `<b style="font-size:14px">열외 사유별</b>` + REASONS.map(r=>{
-    const n = state.personnel.filter(p=>isExcusedOn(p, today)&&p.reason===r).length;
+    const n = state.personnel.filter(p=>{ const e=effectiveExcuse(p, today); return e&&e.reason===r; }).length;
     return `<div class="row"><div class="rl">${r}</div><div class="track"><div class="fill" style="width:${(n/max)*100}%;background:${REASON_COLORS[r]}"></div></div><div class="rc">${n}명</div></div>`;
   }).join("");
   // 열외자 모아보기 (시작일이 미래인 예정 열외는 현원으로 계산하고 따로 표시)
   const exc = state.personnel.filter(p=>isExcusedOn(p, today));
-  const scheduled = state.personnel.filter(p=>isScheduledExcuse(p, today)).sort((a,b)=>String(a.startDate).localeCompare(String(b.startDate)) || a.name.localeCompare(b.name));
+  const scheduled = state.personnel.filter(p=>isScheduledExcuse(p, today)).sort((a,b)=>String(scheduledExcuseOf(a, today).startDate).localeCompare(String(scheduledExcuseOf(b, today).startDate)) || a.name.localeCompare(b.name));
   let boardHtml = "";
   if(exc.length){
-    const byReason = REASONS.map(r=>({r, list:exc.filter(p=>p.reason===r)})).filter(x=>x.list.length);
+    const byReason = REASONS.map(r=>({r, list:exc.filter(p=>effectiveExcuse(p, today).reason===r)})).filter(x=>x.list.length);
     boardHtml += `<div class="secttl">열외자 모아보기 <span>총 ${exc.length}명</span></div>` +
       byReason.map(({r,list})=>`<div class="excboard"><div class="etag" style="color:${REASON_COLORS[r]}">${r} ${list.length}명</div>` +
-        list.map(p=>`<div class="erow"><span><b>${esc(p.name)}</b> ${esc(p.rank)} · ${esc(p.unit)}</span><span style="color:#6b7280">${esc(p.detail||"")}${dateText(p)?` · ${esc(dateText(p))}`:""}</span></div>`).join("") + `</div>`).join("");
+        list.map(p=>{ const e=effectiveExcuse(p, today); return `<div class="erow"><span><b>${esc(p.name)}</b> ${esc(p.rank)} · ${esc(p.unit)}</span><span style="color:#6b7280">${esc(e.detail||"")}${dateText(e)?` · ${esc(dateText(e))}`:""}</span></div>`; }).join("") + `</div>`).join("");
   } else {
     boardHtml += `<div class="secttl">열외자 모아보기 <span>없음</span></div><div class="excboard" style="background:#f0fdf4;border-color:#bbf7d0">현재 열외자가 없습니다.</div>`;
   }
   if(scheduled.length){
     boardHtml += `<div class="secttl">열외 예정 <span>총 ${scheduled.length}명 · 시작일까지 현원</span></div><div class="schedboard">` +
-      scheduled.map(p=>`<div class="erow"><span><b>${esc(p.name)}</b> ${esc(p.rank)} · ${esc(p.unit)}</span><span class="etag" style="color:${REASON_COLORS[p.reason]||"#1d4ed8"}">${esc(p.reason||"열외")} 예정</span><span style="color:#6b7280">${esc(p.detail||"")}${dateText(p)?` · ${esc(dateText(p))}`:""}</span></div>`).join("") + `</div>`;
+      scheduled.map(p=>{ const sc=scheduledExcuseOf(p, today); return `<div class="erow"><span><b>${esc(p.name)}</b> ${esc(p.rank)} · ${esc(p.unit)}</span><span class="etag" style="color:${REASON_COLORS[sc.reason]||"#1d4ed8"}">${esc(sc.reason||"열외")} 예정</span><span style="color:#6b7280">${esc(sc.detail||"")}${dateText(sc)?` · ${esc(dateText(sc))}`:""}</span></div>`; }).join("") + `</div>`;
   }
   $("#excBoard").innerHTML = boardHtml;
   // 소대별
@@ -365,13 +421,14 @@ function render(){
     const e = all.filter(p=>isExcusedOn(p, today)).length;
     return `<div class="secttl">${esc(unit)} <span>현원 ${all.length-e} / 열외 ${e} · 총 ${all.length}명</span></div>
     <div class="grid">${list.map(p=>{
-      const excusedNow = isExcusedOn(p, today);
+      const eff = effectiveExcuse(p, today);
+      const excusedNow = !!eff;
       return `
       <button class="card ${excusedNow?"excused":""}" data-id="${esc(p.id)}">
         <div class="nm">${esc(p.name)}${p.role?`<span class="rolebadge">${esc(p.role)}</span>`:""}</div>
         <div class="rk">${esc(p.rank)} · ${esc(p.cat)}</div>
         ${excusedNow
-          ? `<span class="pill excused">${esc(p.reason||"열외")}</span><div class="dt">${esc(p.detail||"")}${dateText(p)?`<br>${esc(dateText(p))}`:""}</div>`
+          ? `<span class="pill excused">${esc(eff.reason||"열외")}</span><div class="dt">${esc(eff.detail||"")}${dateText(eff)?`<br>${esc(dateText(eff))}`:""}</div>`
           : `<span class="pill present">현원</span>`}
       </button>`;
     }).join("") || `<div style="color:#6b7280;font-size:13px">표시할 인원이 없습니다.</div>`}</div>`;
@@ -396,19 +453,34 @@ $("#overlay").addEventListener("click", e=>{ if(e.target.id==="overlay") closeMo
 function openPersonModal(id){
   const p = state.personnel.find(x=>x.id===id);
   if(!p) return;
-  const isExc = p.status==="excused";
+  const today0 = kstDate();
+  const cur = currentExcuseOf(p, today0);
+  const isExc = !!cur;
+  const sched0 = scheduledExcuseOf(p, today0);
+  const hasSched = !!sched0;
   openModal(`
     <h2>${esc(p.name)} · ${esc(p.rank)} (${esc(p.unit)})</h2>
-    <label>상태</label>
+    <label>현재 상태</label>
     <div class="seg"><button id="mPresent" class="${!isExc?"on":""}">현원</button><button id="mExcused" class="${isExc?"on":""}">열외</button></div>
     <div id="mStatusNote" style="font-size:13px;color:#6b7280;margin-top:8px"></div>
     <div id="excFields" style="display:${isExc?"block":"none"}">
       <label>열외 사유</label>
-      <select id="mReason">${REASONS.map(r=>`<option ${p.reason===r?"selected":""}>${r}</option>`).join("")}</select>
+      <select id="mReason">${REASONS.map(r=>`<option ${cur&&cur.reason===r?"selected":""}>${r}</option>`).join("")}</select>
       <label>세부 내용</label>
-      <input id="mDetail" value="${esc(p.detail||"")}" placeholder="예: 연가 3일">
-      <div class="row2"><div><label>열외 시작일</label><input id="mStart" type="date" value="${esc(p.startDate||"")}"></div><div><label>열외 종료일 (복귀 예정)</label><input id="mReturn" type="date" value="${esc(p.returnDate||"")}"></div></div>
-      <div style="font-size:12px;color:#6b7280;margin-top:4px">시작일이 오늘보다 뒤면 시작일 00시부터 열외로 잡히고, 그전까지는 현원입니다. 종료일까지는 자정에도 열외로 유지됩니다. 종료일을 비워두면 시작일 다음 자정에 현원으로 돌아갑니다.</div>
+      <input id="mDetail" value="${esc(cur?cur.detail:"")}" placeholder="예: 외진 병원">
+      <div class="row2"><div><label>열외 시작일</label><input id="mStart" type="date" value="${esc(cur?cur.startDate:"")}"></div><div><label>열외 종료일 (복귀 예정)</label><input id="mReturn" type="date" value="${esc(cur?cur.returnDate:"")}"></div></div>
+      <div style="font-size:12px;color:#6b7280;margin-top:4px">지금 열외인 경우에만 씁니다. 종료일까지는 자정에도 열외로 유지되고, 종료일을 비워두면 다음 자정에 현원으로 돌아갑니다. 미래 일정은 아래 예약 열외에 따로 넣으세요.</div>
+    </div>
+    <label>예약 열외 (미래 일정)</label>
+    <div class="seg"><button id="sNone" class="${!hasSched?"on":""}">예약 없음</button><button id="sOn" class="${hasSched?"on":""}">예약 있음</button></div>
+    <div id="schedNote" style="font-size:13px;color:#6b7280;margin-top:8px"></div>
+    <div id="schedFields" style="display:${hasSched?"block":"none"}">
+      <label>예약 사유</label>
+      <select id="sReason">${REASONS.map(r=>`<option ${sched0&&sched0.reason===r?"selected":""}>${r}</option>`).join("")}</select>
+      <label>세부 내용</label>
+      <input id="sDetail" value="${esc(sched0?sched0.detail:"")}" placeholder="예: 연가 3일">
+      <div class="row2"><div><label>예약 시작일</label><input id="sStart" type="date" value="${esc(sched0?sched0.startDate:"")}"></div><div><label>예약 종료일 (복귀 예정)</label><input id="sReturn" type="date" value="${esc(sched0?sched0.returnDate:"")}"></div></div>
+      <div style="font-size:12px;color:#6b7280;margin-top:4px">예약은 현재 상태와 따로 저장됩니다. 도래 전에 다른 사유로 열외해도 예약은 그대로 남아 시작일 00시부터 열외로 잡힙니다.</div>
     </div>
     <label>이름</label><input id="mName" value="${esc(p.name)}">
     <label>계급</label><input id="mRank" value="${esc(p.rank)}">
@@ -417,22 +489,45 @@ function openPersonModal(id){
     <label>직책 (없으면 비움)</label><input id="mRole" value="${esc(p.role||"")}">
     <div class="btns"><button class="btn ghost" id="mCancel">취소</button><button class="btn danger" id="mDelete">삭제</button><button class="btn" id="mSave">저장</button></div>
   `);
-  let status = p.status;
+  let status = isExc ? "excused" : "present";
+  let schedOn = hasSched;
   const syncNote = ()=>{
     const note = $("#mStatusNote");
-    if(status!=="excused"){ note.textContent = "현원으로 저장됩니다."; return; }
-    const start = $("#mStart").value, end = $("#mReturn").value, today = kstDate();
-    if(start && end && end<start) note.textContent = "종료일이 시작일보다 빠릅니다.";
-    else if(end && end<today) note.textContent = "종료일이 이미 지났습니다.";
-    else if(start && start>today) note.textContent = `${fmtMD(start)} 전까지는 현원이고, ${fmtMD(start)} 00시부터 열외로 잡힙니다.`;
-    else note.textContent = "저장하면 오늘부터 열외로 잡힙니다.";
+    if(status!=="excused") note.textContent = "현재 상태는 현원으로 저장됩니다.";
+    else {
+      const start = $("#mStart").value, end = $("#mReturn").value, today = kstDate();
+      if(start && end && end<start) note.textContent = "종료일이 시작일보다 빠릅니다.";
+      else if(end && end<today) note.textContent = "종료일이 이미 지났습니다.";
+      else if(start && start>today) note.textContent = "미래 시작일은 아래 예약 열외에 넣어주세요.";
+      else note.textContent = "저장하면 오늘부터 열외로 잡힙니다.";
+    }
+    const sn = $("#schedNote");
+    if(!schedOn){ sn.textContent = "예약된 열외가 없습니다."; return; }
+    const ss = $("#sStart").value, se = $("#sReturn").value, today = kstDate();
+    if(!ss) sn.textContent = "예약 시작일을 정해주세요.";
+    else if(se && se<ss) sn.textContent = "예약 종료일이 시작일보다 빠릅니다.";
+    else if(ss>today) sn.textContent = `${fmtMD(ss)} 전까지는 현재 상태대로이고, ${fmtMD(ss)} 00시부터 예약 열외로 잡힙니다.`;
+    else if(ss===today) sn.textContent = "오늘부터 예약 열외로 잡힙니다.";
+    else sn.textContent = "예약 시작일이 이미 지났습니다. 현재 상태로 넣어주세요.";
   };
-  const syncSeg = ()=>{ $("#mPresent").classList.toggle("on", status==="present"); $("#mExcused").classList.toggle("on", status==="excused"); $("#excFields").style.display = status==="excused"?"block":"none"; syncNote(); };
+  const syncSeg = ()=>{
+    $("#mPresent").classList.toggle("on", status==="present");
+    $("#mExcused").classList.toggle("on", status==="excused");
+    $("#excFields").style.display = status==="excused"?"block":"none";
+    $("#sNone").classList.toggle("on", !schedOn);
+    $("#sOn").classList.toggle("on", schedOn);
+    $("#schedFields").style.display = schedOn?"block":"none";
+    syncNote();
+  };
   $("#mStart").addEventListener("input", syncNote);
   $("#mReturn").addEventListener("input", syncNote);
+  $("#sStart").addEventListener("input", syncNote);
+  $("#sReturn").addEventListener("input", syncNote);
   syncNote();
   $("#mPresent").onclick = ()=>{ status="present"; syncSeg(); };
   $("#mExcused").onclick = ()=>{ status="excused"; syncSeg(); };
+  $("#sNone").onclick = ()=>{ schedOn=false; syncSeg(); };
+  $("#sOn").onclick = ()=>{ schedOn=true; syncSeg(); };
   $("#mCancel").onclick = closeModal;
   $("#mDelete").onclick = async ()=>{
     if(!confirm(`${p.name} 인원을 삭제할까요? 삭제해도 자정 초기화 때 돌아오지 않습니다.`)) return;
@@ -449,11 +544,19 @@ function openPersonModal(id){
     const returnDate = status==="excused" ? $("#mReturn").value : "";
     if(status==="excused" && startDate && returnDate && returnDate<startDate){ toast("종료일이 시작일보다 빠릅니다. 날짜를 다시 확인해주세요."); return; }
     if(status==="excused" && returnDate && returnDate<kstDate()){ toast("종료일이 이미 지났습니다. 날짜를 다시 확인해주세요."); return; }
-    const saveLabel = status==="excused" && startDate>kstDate() ? "열외 예정으로 저장했어요" : "저장했어요";
+    if(status==="excused" && startDate && startDate>kstDate()){ toast("미래 시작일은 아래 예약 열외에 넣어주세요."); return; }
+    const scheduledExcuse = schedOn ? {reason:$("#sReason").value, detail:$("#sDetail").value.trim(), startDate:$("#sStart").value, returnDate:$("#sReturn").value} : null;
+    if(schedOn && !scheduledExcuse.startDate){ toast("예약 시작일을 정해주세요."); return; }
+    if(schedOn && scheduledExcuse.returnDate && scheduledExcuse.returnDate<scheduledExcuse.startDate){ toast("예약 종료일이 시작일보다 빠릅니다. 날짜를 다시 확인해주세요."); return; }
+    if(schedOn && scheduledExcuse.startDate<kstDate()){ toast("예약 시작일이 이미 지났습니다. 현재 상태로 넣어주세요."); return; }
+    const saveLabel = schedOn && scheduledExcuse.startDate>kstDate()
+      ? (status==="excused" ? "저장했어요 · 예약은 그대로 유지돼요" : "열외 예정으로 저장했어요")
+      : "저장했어요";
+    const unit = $("#mUnit").value, cat = $("#mCat").value, role = $("#mRole").value.trim();
     const op = s => {
       const t = s.personnel.find(x=>x.id===id); if(!t) return;
       const before = statusLabel(t);
-      Object.assign(t, {name, rank, unit:$("#mUnit").value, cat:$("#mCat").value, role:$("#mRole").value.trim(), status, reason, detail, returnDate, startDate});
+      Object.assign(t, {name, rank, unit, cat, role, status, reason, detail, returnDate, startDate, scheduledExcuse});
       const after = statusLabel(t);
       pushHistory(`${name}(${t.unit}) ${before} → ${after}`);
     };
